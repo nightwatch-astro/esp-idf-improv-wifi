@@ -4,6 +4,8 @@ on:
   push:
     # The merge queue's temporary branches run through merge_group instead.
     branches-ignore: ['gh-readonly-queue/**']
+    # branches-ignore alone would drop every tag push; keep tags running.
+    tags: ['**']
   pull_request:
   merge_group:
 
