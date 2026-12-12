@@ -2,11 +2,17 @@ name: CI
 
 on:
   push:
+    # The merge queue's temporary branches run through merge_group instead.
+    branches-ignore: ['gh-readonly-queue/**']
+    # branches-ignore alone would drop every tag push; keep tags running.
+    tags: ['**']
   pull_request:
+  merge_group:
 
 concurrency:
   group: ci-${{ github.head_ref || github.ref }}
-  cancel-in-progress: true
+  # Never cancel a merge-queue run: the queue drops runs it no longer needs.
+  cancel-in-progress: ${{ github.event_name != 'merge_group' }}
 
 env:
   CARGO_TERM_COLOR: always
