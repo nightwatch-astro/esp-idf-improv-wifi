@@ -86,9 +86,11 @@ jobs:
           cargo-tools: cargo-nextest
 
       - name: Format
+        if: ${{ github.event_name != 'merge_group' }}
         run: cargo fmt --check
 
       - name: Clippy
+        if: ${{ github.event_name != 'merge_group' }}
         run: cargo clippy --no-default-features --all-targets -- -D warnings
 
       - name: Test

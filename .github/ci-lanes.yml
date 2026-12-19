@@ -1,5 +1,5 @@
 lanes:
-  lint: {}
+  lint: {tier: pr}
   # Light: a small crate. The host build enables no features,
   # so it needs no ESP toolchain.
   rust: {}
