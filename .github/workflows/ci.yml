@@ -142,9 +142,34 @@ jobs:
     with:
       runs-on: ${{ needs.plan.outputs.runs-on-heavy }}
 
+  # release-plz publishes the merge of any PR whose branch starts with release-plz- (release-plz.toml:
+  # release_always = false). Only the release App's PR from this repository runs the heavy tier, so
+  # any other PR with that prefix fails here, and cannot merge past the required ci-gate.
+  release-guard:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['release-guard'] }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    env:
+      HEAD_REF: ${{ github.head_ref }}
+      HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+      AUTHOR: ${{ github.event.pull_request.user.login }}
+      BOT: ${{ vars.RELEASE_APP_BOT_LOGIN }}
+      REPO: ${{ github.repository }}
+    steps:
+      - run: |
+          case "$HEAD_REF" in release-plz-*) ;; *) echo "not a release branch"; exit 0 ;; esac
+          if [ -n "$BOT" ] && [ "$AUTHOR" = "$BOT" ] && [ "$HEAD_REPO" = "$REPO" ]; then
+            echo "release PR from the release App"
+            exit 0
+          fi
+          echo "::error::A branch named release-plz-* publishes when it merges, and only the release App's PR from this repository runs the heavy tier. Rename the branch."
+          exit 1
+
   ci-gate:
     if: ${{ always() }}
-    needs: [plan, lint, rust, supply-chain, security, secrets-scan, pr-title, heavy]
+    needs: [plan, release-guard, lint, rust, supply-chain, security, secrets-scan, pr-title, heavy]
     uses: srobroek/ci-workflows/.github/workflows/ci-gate.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
     permissions: {}
     with:

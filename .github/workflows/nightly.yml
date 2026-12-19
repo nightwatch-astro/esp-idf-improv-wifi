@@ -26,6 +26,8 @@ jobs:
     permissions:
       contents: read
     with:
+      # Only the heavy lane matters here: one pool job.
+      lanes: '{"lanes":{"heavy":{"tier":"heavy","class":"heavy","jobs":1}}}'
       nightly-changed: ${{ needs.since.outputs.changed }}
       blacksmith-enabled: ${{ vars.BLACKSMITH_ENABLED }}
     secrets:
