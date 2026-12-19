@@ -1,4 +1,7 @@
 [workspace]
+# Release only when the release PR merges. The release PR runs the heavy tier first: ci-gate
+# requires it on a release-plz PR. Without this, any push to main that bumps the version publishes.
+release_always = false
 # Safe ordering: cargo publish → git tag → GitHub Release
 publish = true
 git_tag_enable = true

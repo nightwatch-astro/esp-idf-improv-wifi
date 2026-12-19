@@ -13,7 +13,8 @@ on:
     tags: ['**']
   pull_request:
     # edited: a retitled PR runs pr-title again. ready_for_review: ci-gate fails on a draft.
-    types: [opened, edited, synchronize, reopened, ready_for_review]
+    # labeled: the ci:heavy label starts a run that includes the heavy tier.
+    types: [opened, edited, synchronize, reopened, ready_for_review, labeled]
   merge_group:
   workflow_dispatch:
 
@@ -28,10 +29,14 @@ concurrency:
 jobs:
   # Decides which lanes run and where. The lanes are in .github/ci-lanes.yml.
   plan:
-    uses: srobroek/ci-workflows/.github/workflows/plan.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
+    uses: srobroek/ci-workflows/.github/workflows/plan.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
     permissions:
       contents: read
     with:
+      # A release PR from release-plz runs the heavy tier. Plan needs the release App's login
+      # and the branch pattern to tell it from any other PR.
+      bot-login: ${{ vars.RELEASE_APP_BOT_LOGIN }}
+      release-pr-head-ref: "release-plz-*"
       blacksmith-enabled: ${{ vars.BLACKSMITH_ENABLED }}
     secrets:
       RUNNER_SELECT_APP_KEY: ${{ secrets.RUNNER_SELECT_APP_KEY }}
@@ -41,7 +46,7 @@ jobs:
   lint:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).lint }}
-    uses: srobroek/ci-workflows/.github/workflows/lint.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
+    uses: srobroek/ci-workflows/.github/workflows/lint.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
     permissions:
       contents: read
     with:
@@ -75,15 +80,17 @@ jobs:
 
       # Caches follow srobroek/ci-workflows docs/caching.md: rust-cache on hosted runners, the
       # host's sccache on the pool. Only trusted runs save.
-      - uses: srobroek/ci-workflows/actions/setup-ci@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
+      - uses: srobroek/ci-workflows/actions/setup-ci@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
         with:
           install: none
           cargo-tools: cargo-nextest
 
       - name: Format
+        if: ${{ github.event_name == 'pull_request' }}
         run: cargo fmt --check
 
       - name: Clippy
+        if: ${{ github.event_name == 'pull_request' }}
         run: cargo clippy --no-default-features --all-targets -- -D warnings
 
       - name: Test
@@ -98,14 +105,14 @@ jobs:
   supply-chain:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['supply-chain'] }}
-    uses: srobroek/ci-workflows/.github/workflows/supply-chain.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
+    uses: srobroek/ci-workflows/.github/workflows/supply-chain.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
     permissions:
       contents: read
 
   security:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).security }}
-    uses: srobroek/ci-workflows/.github/workflows/security.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
+    uses: srobroek/ci-workflows/.github/workflows/security.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
     permissions:
       contents: read
       actions: read
@@ -113,20 +120,57 @@ jobs:
   secrets-scan:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['secrets-scan'] }}
-    uses: srobroek/ci-workflows/.github/workflows/secrets-scan.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
+    uses: srobroek/ci-workflows/.github/workflows/secrets-scan.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
     permissions:
       contents: read
 
   pr-title:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['pr-title'] }}
-    uses: srobroek/ci-workflows/.github/workflows/pr-title.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
+    uses: srobroek/ci-workflows/.github/workflows/pr-title.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
     permissions: {}
+
+  # The heavy tier (docs/test-tiers.md). It runs on dispatch, the ci:heavy label and a release
+  # PR, and nightly in nightly.yml. Any other run skips it, and ci-gate accepts the skip.
+  # ci-gate requires this job on a release-plz PR (plan sees it by bot-login and branch). Routing is best-effort.
+  heavy:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).heavy }}
+    uses: ./.github/workflows/heavy.yml
+    permissions:
+      contents: read
+    with:
+      runs-on: ${{ needs.plan.outputs.runs-on-heavy }}
+
+  # release-plz publishes the merge of any PR whose branch starts with release-plz- (release-plz.toml:
+  # release_always = false). Only the release App's PR from this repository runs the heavy tier, so
+  # any other PR with that prefix fails here, and cannot merge past the required ci-gate.
+  release-guard:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['release-guard'] }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    env:
+      HEAD_REF: ${{ github.head_ref }}
+      HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+      AUTHOR: ${{ github.event.pull_request.user.login }}
+      BOT: ${{ vars.RELEASE_APP_BOT_LOGIN }}
+      REPO: ${{ github.repository }}
+    steps:
+      - run: |
+          case "$HEAD_REF" in release-plz-*) ;; *) echo "not a release branch"; exit 0 ;; esac
+          if [ -n "$BOT" ] && [ "$AUTHOR" = "$BOT" ] && [ "$HEAD_REPO" = "$REPO" ]; then
+            echo "release PR from the release App"
+            exit 0
+          fi
+          echo "::error::A branch named release-plz-* publishes when it merges, and only the release App's PR from this repository runs the heavy tier. Rename the branch."
+          exit 1
 
   ci-gate:
     if: ${{ always() }}
-    needs: [plan, lint, rust, supply-chain, security, secrets-scan, pr-title]
-    uses: srobroek/ci-workflows/.github/workflows/ci-gate.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
+    needs: [plan, release-guard, lint, rust, supply-chain, security, secrets-scan, pr-title, heavy]
+    uses: srobroek/ci-workflows/.github/workflows/ci-gate.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
     permissions: {}
     with:
       needs: ${{ toJSON(needs) }}
