@@ -1,3 +1,7 @@
+# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in srobroek/ci-workflows.
+#
+# Pool routing is best-effort: when the pool is busy or unreachable, a routed job runs on
+# ubuntu-latest instead. ci-gate is the one check a ruleset should require.
 name: CI
 
 on:
@@ -8,81 +12,124 @@ on:
     branches: [main]
     tags: ['**']
   pull_request:
+    # edited: a retitled PR runs pr-title again. ready_for_review: ci-gate fails on a draft.
+    types: [opened, edited, synchronize, reopened, ready_for_review]
   merge_group:
+  workflow_dispatch:
 
+permissions: {}
+
+# A new push cancels the PR's older run. Runs on main and in the merge queue are never
+# cancelled: the queue drops runs it no longer needs.
 concurrency:
-  group: ci-${{ github.head_ref || github.ref }}
-  # Never cancel a merge-queue run: the queue drops runs it no longer needs.
-  cancel-in-progress: ${{ github.event_name != 'merge_group' }}
-
-env:
-  CARGO_TERM_COLOR: always
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  pr-title:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: amannn/action-semantic-pull-request@48f256284bd46cdaab1048c3721360e808335d50 # v6
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  # Decides which lanes run and where. The lanes are in .github/ci-lanes.yml.
+  plan:
+    uses: srobroek/ci-workflows/.github/workflows/plan.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
+    permissions:
+      contents: read
+    with:
+      blacksmith-enabled: ${{ vars.BLACKSMITH_ENABLED }}
+    secrets:
+      RUNNER_SELECT_APP_KEY: ${{ secrets.RUNNER_SELECT_APP_KEY }}
 
-  test:
-    runs-on: ubuntu-latest
+  # The crate has no Cargo.lock, so the built-in Rust checks (clippy --locked) cannot run.
+  # fmt and clippy stay in the rust job; this job runs the repository's pre-commit hooks.
+  lint:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).lint }}
+    uses: srobroek/ci-workflows/.github/workflows/lint.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
+    permissions:
+      contents: read
+    with:
+      languages: '["auto", "!rust"]'
+      runs-on: ${{ needs.plan.outputs.runs-on-light }}
+
+  # Stays local: the crate has no Cargo.lock (the shared test.yml runs nextest --locked), and it
+  # builds without the default features, which pull in the ESP toolchain. The ESP toolchain is
+  # never needed here.
+  rust:
+    name: fmt · clippy · test
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).rust }}
+    runs-on: ${{ fromJSON(needs.plan.outputs.runs-on-light || '"ubuntu-latest"') }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
     env:
-      SCCACHE_GHA_ENABLED: "true"
-      RUSTC_WRAPPER: "sccache"
+      CARGO_TERM_COLOR: always
+      # No incremental artifacts (sccache cannot cache them).
+      CARGO_INCREMENTAL: "0"
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
-      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
-      - uses: taiki-e/install-action@nextest
-      - uses: mozilla-actions/sccache-action@v0.0.11
-      - run: cargo nextest run --no-default-features
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+
+      # Caches follow srobroek/ci-workflows docs/caching.md: rust-cache on hosted runners, the
+      # host's sccache on the pool. Only trusted runs save.
+      - uses: srobroek/ci-workflows/actions/setup-ci@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
+        with:
+          install: none
+          cargo-tools: cargo-nextest
+
+      - name: Format
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --no-default-features --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo nextest run --no-default-features
+
+      - name: Check
+        run: cargo check --no-default-features
+
       - name: Verify publishable
         run: cargo publish --dry-run --no-default-features
 
-  lint:
-    runs-on: ubuntu-latest
-    env:
-      SCCACHE_GHA_ENABLED: "true"
-      RUSTC_WRAPPER: "sccache"
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
-      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
-        with:
-          components: clippy, rustfmt
-      - uses: mozilla-actions/sccache-action@v0.0.11
-      - run: cargo clippy --all-targets --no-default-features -- -D warnings
-      - run: cargo fmt --check
+  supply-chain:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['supply-chain'] }}
+    uses: srobroek/ci-workflows/.github/workflows/supply-chain.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
+    permissions:
+      contents: read
 
-  check-features:
-    runs-on: ubuntu-latest
-    env:
-      SCCACHE_GHA_ENABLED: "true"
-      RUSTC_WRAPPER: "sccache"
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
-      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
-      - uses: mozilla-actions/sccache-action@v0.0.11
-      - run: cargo check --no-default-features
+  security:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).security }}
+    uses: srobroek/ci-workflows/.github/workflows/security.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
+    permissions:
+      contents: read
+      actions: read
 
-  ci-ok:
-    name: CI OK
-    if: always()
-    needs: [pr-title, test, lint, check-features]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Evaluate results
-        env:
-          PR_TITLE_RESULT: ${{ needs.pr-title.result }}
-          TEST_RESULT: ${{ needs.test.result }}
-          LINT_RESULT: ${{ needs.lint.result }}
-          CHECK_FEATURES_RESULT: ${{ needs.check-features.result }}
-        run: |
-          for result in "$PR_TITLE_RESULT" "$TEST_RESULT" "$LINT_RESULT" "$CHECK_FEATURES_RESULT"; do
-            if [ "$result" = "failure" ] || [ "$result" = "cancelled" ]; then
-              echo "Job failed: $result"
-              exit 1
-            fi
-          done
-          echo "All checks passed or were skipped"
+  secrets-scan:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['secrets-scan'] }}
+    uses: srobroek/ci-workflows/.github/workflows/secrets-scan.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
+    permissions:
+      contents: read
+
+  pr-title:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['pr-title'] }}
+    uses: srobroek/ci-workflows/.github/workflows/pr-title.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
+    permissions: {}
+
+  ci-gate:
+    if: ${{ always() }}
+    needs: [plan, lint, rust, supply-chain, security, secrets-scan, pr-title]
+    uses: srobroek/ci-workflows/.github/workflows/ci-gate.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
+    permissions: {}
+    with:
+      needs: ${{ toJSON(needs) }}
+      plan: ${{ needs.plan.outputs.lanes }}
+      planner: plan

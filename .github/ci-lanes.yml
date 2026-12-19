@@ -1,0 +1,15 @@
+lanes:
+  lint: {}
+  # Light: a small crate. The host build skips the ESP toolchain
+  # (--no-default-features).
+  rust: {}
+  # Hosted only: these audits gain nothing from the pool.
+  supply-chain:
+    class: hosted
+  security:
+    class: hosted
+  secrets-scan:
+    class: hosted
+  pr-title:
+    class: hosted
+    events: [pull_request]
