@@ -48,9 +48,8 @@ jobs:
       languages: '["auto", "!rust"]'
       runs-on: ${{ needs.plan.outputs.runs-on-light }}
 
-  # Stays local: the crate has no Cargo.lock (the shared test.yml runs nextest --locked), and it
-  # builds without the default features, which pull in the ESP toolchain. The ESP toolchain is
-  # never needed here.
+  # Stays local: the crate has no Cargo.lock (the shared test.yml runs nextest --locked). The host
+  # build enables no features, so it never needs the ESP toolchain.
   rust:
     name: fmt · clippy · test
     needs: plan

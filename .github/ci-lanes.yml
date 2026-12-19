@@ -1,7 +1,7 @@
 lanes:
   lint: {}
-  # Light: a small crate. The host build skips the ESP toolchain
-  # (--no-default-features).
+  # Light: a small crate. The host build enables no features,
+  # so it needs no ESP toolchain.
   rust: {}
   # Hosted only: these audits gain nothing from the pool.
   supply-chain:
