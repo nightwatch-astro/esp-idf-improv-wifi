@@ -29,7 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # On a PR, test the head commit: rc-gate compares the head's tree, not the merge commit's.
+          # On a PR, test the head commit, not the merge commit.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
 
@@ -51,7 +51,7 @@ jobs:
       - name: Package
         run: cargo package --no-default-features
 
-  # A plain job, not a call to ci-gate.yml: rc-gate looks for the job named "heavy / heavy-gate".
+  # A plain job that fails unless every heavy job succeeded, so a skipped heavy job fails it too.
   heavy-gate:
     if: ${{ always() }}
     needs: [release-verify]

@@ -86,11 +86,11 @@ jobs:
           cargo-tools: cargo-nextest
 
       - name: Format
-        if: ${{ github.event_name != 'merge_group' }}
+        if: ${{ github.event_name == 'pull_request' }}
         run: cargo fmt --check
 
       - name: Clippy
-        if: ${{ github.event_name != 'merge_group' }}
+        if: ${{ github.event_name == 'pull_request' }}
         run: cargo clippy --no-default-features --all-targets -- -D warnings
 
       - name: Test
@@ -132,7 +132,7 @@ jobs:
 
   # The heavy tier (docs/test-tiers.md). It runs on dispatch, the ci:heavy label and a release
   # PR, and nightly in nightly.yml. Any other run skips it, and ci-gate accepts the skip.
-  # rc-gate reads this job's gate ("heavy / heavy-gate") on a release PR. Routing is best-effort.
+  # ci-gate requires this job on a release-plz PR (plan sees it by bot-login and branch). Routing is best-effort.
   heavy:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).heavy }}
