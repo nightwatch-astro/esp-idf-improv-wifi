@@ -1,4 +1,4 @@
-# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in srobroek/ci-workflows.
+# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in sjors-agentic/ci-workflows.
 #
 # The heavy tier (T3). It runs on dispatch, the ci:heavy label, the nightly schedule and the
 # release PR. No suite in this repository is heavy by itself, so the tier is a release check:
@@ -38,7 +38,7 @@ jobs:
         with:
           toolchain: stable
 
-      - uses: srobroek/ci-workflows/actions/setup-ci@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
+      - uses: sjors-agentic/ci-workflows/actions/setup-ci@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
         with:
           install: none
 

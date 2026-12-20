@@ -1,4 +1,4 @@
-# The tag-family table that srobroek/ci-workflows reads (publish-crates; docs/publish.md there).
+# The tag-family table that sjors-agentic/ci-workflows reads (publish-crates; docs/publish.md there).
 # release-please tags vX.Y.Z on main from release.yml; there are no candidates.
 ---
 version: 1
