@@ -8,7 +8,7 @@ on:
   push:
     # Branch commits run through their pull request, and merge-queue commits
     # through merge_group, so a branch push would only repeat them. That
-    # includes the release-plz -tmp- helper branches. Keep main and tags.
+    # includes the release-please helper branches. Keep main and tags.
     branches: [main]
     tags: ['**']
   pull_request:
@@ -33,10 +33,10 @@ jobs:
     permissions:
       contents: read
     with:
-      # A release PR from release-plz runs the heavy tier. Plan needs the release App's login
+      # A release PR from release-please runs the heavy tier. Plan needs the release App's login
       # and the branch pattern to tell it from any other PR.
       bot-login: ${{ vars.RELEASE_APP_BOT_LOGIN }}
-      release-pr-head-ref: "release-plz-*"
+      release-pr-head-ref: "release-please--*"
       blacksmith-enabled: ${{ vars.BLACKSMITH_ENABLED }}
     secrets:
       RUNNER_SELECT_APP_KEY: ${{ secrets.RUNNER_SELECT_APP_KEY }}
@@ -132,7 +132,7 @@ jobs:
 
   # The heavy tier (docs/test-tiers.md). It runs on dispatch, the ci:heavy label and a release
   # PR, and nightly in nightly.yml. Any other run skips it, and ci-gate accepts the skip.
-  # ci-gate requires this job on a release-plz PR (plan sees it by bot-login and branch). Routing is best-effort.
+  # ci-gate requires this job on a release-please PR (plan sees it by bot-login and branch). Routing is best-effort.
   heavy:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).heavy }}
@@ -142,9 +142,8 @@ jobs:
     with:
       runs-on: ${{ needs.plan.outputs.runs-on-heavy }}
 
-  # release-plz publishes the merge of any PR whose branch starts with release-plz- (release-plz.toml:
-  # release_always = false). Only the release App's PR from this repository runs the heavy tier, so
-  # any other PR with that prefix fails here, and cannot merge past the required ci-gate.
+  # Only the release App's release-please PR from this repository runs the heavy tier, so a PR
+  # from another branch named release-please--* fails here and cannot merge past the required ci-gate.
   release-guard:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['release-guard'] }}
@@ -159,12 +158,12 @@ jobs:
       REPO: ${{ github.repository }}
     steps:
       - run: |
-          case "$HEAD_REF" in release-plz-*) ;; *) echo "not a release branch"; exit 0 ;; esac
+          case "$HEAD_REF" in release-please--*) ;; *) echo "not a release branch"; exit 0 ;; esac
           if [ -n "$BOT" ] && [ "$AUTHOR" = "$BOT" ] && [ "$HEAD_REPO" = "$REPO" ]; then
             echo "release PR from the release App"
             exit 0
           fi
-          echo "::error::A branch named release-plz-* publishes when it merges, and only the release App's PR from this repository runs the heavy tier. Rename the branch."
+          echo "::error::A branch named release-please--* is the release PR branch, and only the release App's PR from this repository runs the heavy tier. Rename the branch."
           exit 1
 
   ci-gate:
