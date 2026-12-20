@@ -9,7 +9,7 @@ lanes:
     class: heavy
     jobs: 1
   # Hosted only: these audits gain nothing from the pool.
-  # Fails a release-plz-* branch that the release App did not open.
+  # Fails a release-please--* branch that the release App did not open.
   release-guard:
     class: hosted
     events: [pull_request]

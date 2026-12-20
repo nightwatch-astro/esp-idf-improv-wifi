@@ -1,0 +1,16 @@
+# The tag-family table that srobroek/ci-workflows reads (publish-crates; docs/publish.md there).
+# release-please tags vX.Y.Z on main from release.yml; there are no candidates.
+---
+version: 1
+base-branch: main
+release-workflow: .github/workflows/release.yml
+release-please-config: release-please-config.json
+release-please-manifest: .release-please-manifest.json
+release-pr:
+  head-ref: "release-please--*"
+components:
+  - name: esp-idf-improv-wifi
+    path: "."
+    require-rc: false
+    families:
+      - {kind: stable, prefix: ""}

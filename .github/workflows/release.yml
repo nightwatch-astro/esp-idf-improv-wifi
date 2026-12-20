@@ -1,16 +1,60 @@
 # Managed CI: do not edit job logic here. Change parameters, or the shared workflows in srobroek/ci-workflows.
+#
+# The release App token (RELEASE_APP_CLIENT_ID, RELEASE_APP_BOT_LOGIN, RELEASE_APP_PRIVATE_KEY,
+# all org-wide) makes the release PR trigger CI like any other PR. Publishing stays in this
+# file and environment release: the crates.io trusted publisher names both.
 name: Release
 
 on:
   push:
     branches: [main]
 
-permissions:
-  contents: write
-  pull-requests: write
-  id-token: write
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false # a half-finished publish is worse than a queued one
 
 jobs:
-  release:
-    uses: nightwatch-astro/.github/.github/workflows/rust-release.yml@8bc43e99bec3baeafa6a40d458d0cb0931039a1f # main
-    secrets: inherit
+  release-please:
+    uses: srobroek/ci-workflows/.github/workflows/release-please.yml@0e0560699f989b85fa5bd0461024d4dbd098aba5 # v1.7.0
+    permissions:
+      contents: write
+      pull-requests: write
+    with:
+      app-client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+      bot-login: ${{ vars.RELEASE_APP_BOT_LOGIN }}
+    secrets:
+      app-private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+  # Runs only when merging the release PR cut a release.
+  publish:
+    needs: release-please
+    if: ${{ needs.release-please.outputs.release_created == 'true' }}
+    runs-on: ubuntu-latest # hosted: trusted publishing needs a GitHub-hosted runner
+    timeout-minutes: 30
+    environment: release
+    permissions:
+      contents: read
+      id-token: write # OIDC token exchange for crates.io trusted publishing
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name }} # build the released tag, not the branch tip
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+
+      # The shared composite checks the tag against the families file, skips a version crates.io
+      # already has, checks that this job runs in environment release, exchanges this workflow's
+      # OIDC identity for a short-lived token and runs cargo publish --locked.
+      - uses: srobroek/ci-workflows/actions/publish-crates@0e0560699f989b85fa5bd0461024d4dbd098aba5 # v1.7.0
+        with:
+          tag: ${{ needs.release-please.outputs.tag_name }}
+          environment: release
+          no-verify: "true" # the default esp-idf feature does not build on a hosted runner; ci.yml checks the crate
