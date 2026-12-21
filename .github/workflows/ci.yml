@@ -11,21 +11,20 @@ on:
     branches: [main]
     tags: ['**']
   pull_request:
-    # edited: a retitled PR runs pr-title again. ready_for_review: ci-gate fails on a draft.
-    # labeled: the ci:heavy label starts a run that includes the heavy tier.
-    types: [opened, edited, synchronize, reopened, ready_for_review, labeled]
+    # ready_for_review: ci-gate fails on a draft. A retitle and the ci:heavy label are metadata, not
+    # code: they run in pr-meta.yml, so they never start a second full run or cancel this one, and
+    # the required ci-gate verdict always comes from the run of the head commit.
+    types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
   workflow_dispatch:
 
 permissions: {}
 
-# Only new commits (opened, synchronize, reopened) cancel the PR's older run. A title or body
-# edit, a label or ready_for_review waits for the running attempt instead of killing a code check
-# that is still valid, and still runs afterwards so pr-title, the draft check and ci:heavy see it.
-# Runs on main and in the merge queue are never cancelled: the queue drops runs it no longer needs.
+# A new push cancels the PR's older run. Runs on main and in the merge queue are never
+# cancelled: the queue drops runs it no longer needs.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && contains(fromJSON('["opened", "synchronize", "reopened"]'), github.event.action) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # Decides which lanes run. The lanes are in .github/ci-lanes.yml.
@@ -143,8 +142,9 @@ jobs:
     uses: sjors-agentic/ci-workflows/.github/workflows/pr-title.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
     permissions: {}
 
-  # The heavy tier (docs/test-tiers.md). It runs on dispatch, the ci:heavy label and a release
-  # PR, and nightly in nightly.yml. Any other run skips it, and ci-gate accepts the skip.
+  # The heavy tier (docs/test-tiers.md). It runs on dispatch, on a release PR and on any run of a
+  # PR that carries the ci:heavy label. Adding the label runs it at once in pr-meta.yml. Nightly
+  # runs it in nightly.yml. Any other run skips it, and ci-gate accepts the skip.
   # ci-gate requires this job on a release-please PR (plan sees it by bot-login and branch).
   heavy:
     needs: plan
