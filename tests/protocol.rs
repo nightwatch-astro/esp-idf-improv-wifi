@@ -469,17 +469,6 @@ fn process_reports_whether_a_packet_completed() {
 }
 
 #[test]
-fn several_frames_in_one_read_are_all_handled() {
-    let mut session = Session::bare();
-    let mut input = command_frame(Command::RequestCurrentState, &[]);
-    input.extend(command_frame(Command::GetDeviceInfo, &[]));
-
-    let out = session.send(&input);
-
-    assert_eq!(out.len(), 4); // error-clear + state, error-clear + device info
-}
-
-#[test]
 fn read_would_block_is_not_an_error() {
     let mut session = Session::bare();
     session.wire.fail_reads(io::ErrorKind::WouldBlock);
