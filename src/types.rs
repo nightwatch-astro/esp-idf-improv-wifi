@@ -197,9 +197,11 @@ pub struct WifiCredentials {
 mod tests {
     use super::*;
 
-    /// Checks one enum against the Improv spec code points: every byte
-    /// 0..=255 either maps to the listed variant (and back) or is rejected
-    /// with the byte itself as the error.
+    /// Checks one enum against the code points this crate supports: every
+    /// byte 0..=255 either maps to the listed variant (and back) or is
+    /// rejected with the byte itself as the error. The tables are the
+    /// crate's supported subset of <https://www.improv-wifi.com/serial/>, not
+    /// every spec assignment; each test names the spec values left out.
     macro_rules! assert_code_points {
         ($ty:ty, [$(($byte:expr, $variant:expr)),+ $(,)?]) => {{
             let table: &[(u8, $ty)] = &[$(($byte, $variant)),+];
@@ -218,6 +220,7 @@ mod tests {
         }};
     }
 
+    /// Unsupported spec value: `0x00` Stopped.
     #[test]
     fn improv_state_code_points() {
         assert_code_points!(
@@ -230,6 +233,7 @@ mod tests {
         );
     }
 
+    /// The spec assigns no error code `0x04`.
     #[test]
     fn improv_error_code_points() {
         assert_code_points!(
@@ -258,6 +262,8 @@ mod tests {
         );
     }
 
+    /// Unsupported spec values: `0x06` Get/Set Device Name and `0x07` Get
+    /// Network State.
     #[test]
     fn command_code_points() {
         assert_code_points!(

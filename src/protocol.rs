@@ -354,6 +354,16 @@ fn is_valid_hostname(hostname: &str) -> bool {
 mod tests {
     use super::*;
     use proptest::prelude::*;
+    use proptest::test_runner::RngSeed;
+
+    /// Fixed seed, so PR runs replay the same inputs.
+    fn seeded(cases: u32) -> ProptestConfig {
+        ProptestConfig {
+            cases,
+            rng_seed: RngSeed::Fixed(0x1A9B_0051),
+            ..ProptestConfig::default()
+        }
+    }
 
     fn labels(lengths: &[usize]) -> String {
         lengths
@@ -386,7 +396,7 @@ mod tests {
             "invalid hostname!",
             "has space",
             "under_score",
-            "caf\u{e9}",
+            "café",
             ".",
             "a..b",
             "a.",
@@ -406,6 +416,8 @@ mod tests {
     }
 
     proptest! {
+        #![proptest_config(seeded(256))]
+
         /// Any dot-joined list of well-formed labels is valid (up to 253 bytes).
         #[test]
         fn well_formed_hostnames_are_valid(
@@ -419,7 +431,7 @@ mod tests {
         #[test]
         fn foreign_character_is_rejected(
             host in "[a-z]{1,8}(\\.[a-z]{1,8}){0,3}",
-            bad in prop::sample::select(vec![' ', '_', '!', '/', '\u{e9}', '\0']),
+            bad in prop::sample::select(vec![' ', '_', '!', '/', 'é', '\0']),
             at in any::<prop::sample::Index>(),
         ) {
             let mut chars: Vec<char> = host.chars().collect();

@@ -259,10 +259,24 @@ pub fn parse_string_list(data: &[u8]) -> Result<Vec<String>, ParseError> {
 mod tests {
     use super::*;
     use proptest::prelude::*;
+    use proptest::test_runner::RngSeed;
 
-    /// Wire bytes of a spec-conformant frame: `IMPROV`, version 1, type,
-    /// length, data, then the low byte of the sum of all preceding bytes.
-    /// The vectors below were computed by hand from that rule, not by `build_packet`.
+    /// Fixed seed, so PR runs replay the same inputs. Random exploration
+    /// belongs to the fuzz tier (`tests/fuzz_packet.rs`).
+    fn seeded(cases: u32) -> ProptestConfig {
+        ProptestConfig {
+            cases,
+            rng_seed: RngSeed::Fixed(0x1A9B_0051),
+            ..ProptestConfig::default()
+        }
+    }
+
+    /// Wire bytes of a spec-conformant frame carrying a valid Improv message:
+    /// `IMPROV`, version 1, type, length, data, then the low byte of the sum of
+    /// all preceding bytes. The vectors below were computed by hand from that
+    /// rule, not by `build_packet`. Messages follow
+    /// <https://www.improv-wifi.com/serial/>, including the four-string minimum
+    /// of a Get Device Info result.
     const SPEC_VECTORS: &[(&str, PacketType, &[u8], &[u8])] = &[
         (
             "current state Ready",
@@ -278,20 +292,6 @@ mod tests {
             &[0x03],
             &[
                 0x49, 0x4D, 0x50, 0x52, 0x4F, 0x56, 0x01, 0x02, 0x01, 0x03, 0xE4,
-            ],
-        ),
-        (
-            "empty data (length 0)",
-            PacketType::ErrorState,
-            &[],
-            &[0x49, 0x4D, 0x50, 0x52, 0x4F, 0x56, 0x01, 0x02, 0x00, 0xE0],
-        ),
-        (
-            "checksum wraps past 0xFF",
-            PacketType::CurrentState,
-            &[0xFF],
-            &[
-                0x49, 0x4D, 0x50, 0x52, 0x4F, 0x56, 0x01, 0x01, 0x01, 0xFF, 0xDF,
             ],
         ),
         (
@@ -312,12 +312,36 @@ mod tests {
             ],
         ),
         (
-            "RPC result GET_DEVICE_INFO FW/1.0",
+            "RPC result GET_DEVICE_INFO FW/1.0/S3/Node",
             PacketType::RpcResult,
-            &[0x03, 0x07, 0x02, 0x46, 0x57, 0x03, 0x31, 0x2E, 0x30],
             &[
-                0x49, 0x4D, 0x50, 0x52, 0x4F, 0x56, 0x01, 0x04, 0x09, 0x03, 0x07, 0x02, 0x46, 0x57,
-                0x03, 0x31, 0x2E, 0x30, 0x26,
+                0x03, 0x0F, 0x02, 0x46, 0x57, 0x03, 0x31, 0x2E, 0x30, 0x02, 0x53, 0x33, 0x04, 0x4E,
+                0x6F, 0x64, 0x65,
+            ],
+            &[
+                0x49, 0x4D, 0x50, 0x52, 0x4F, 0x56, 0x01, 0x04, 0x11, 0x03, 0x0F, 0x02, 0x46, 0x57,
+                0x03, 0x31, 0x2E, 0x30, 0x02, 0x53, 0x33, 0x04, 0x4E, 0x6F, 0x64, 0x65, 0x48,
+            ],
+        ),
+    ];
+
+    /// Raw framing boundaries. These frames are well formed at the framing
+    /// layer only: an Error State or Current State packet is one byte long, and
+    /// `0xFF` is not a Current State value. They pin the length-0 and
+    /// checksum-wrap cases of the parser, not Improv messages.
+    const FRAMING_BOUNDARIES: &[(&str, PacketType, &[u8], &[u8])] = &[
+        (
+            "empty data (length 0)",
+            PacketType::ErrorState,
+            &[],
+            &[0x49, 0x4D, 0x50, 0x52, 0x4F, 0x56, 0x01, 0x02, 0x00, 0xE0],
+        ),
+        (
+            "checksum wraps past 0xFF",
+            PacketType::CurrentState,
+            &[0xFF],
+            &[
+                0x49, 0x4D, 0x50, 0x52, 0x4F, 0x56, 0x01, 0x01, 0x01, 0xFF, 0xDF,
             ],
         ),
     ];
@@ -341,7 +365,7 @@ mod tests {
 
     #[test]
     fn spec_vectors_encode_and_parse() {
-        for &(name, packet_type, data, wire) in SPEC_VECTORS {
+        for &(name, packet_type, data, wire) in SPEC_VECTORS.iter().chain(FRAMING_BOUNDARIES) {
             assert_eq!(build_packet(packet_type, data), wire, "encode: {name}");
             assert_eq!(
                 parse_one(wire),
@@ -364,8 +388,8 @@ mod tests {
         assert_eq!(parse_one(&wire).unwrap().data, data);
     }
 
-    /// Frames the parser must drop. Each is followed by a valid frame in the
-    /// `rejected_frames_do_not_poison_the_parser` test.
+    /// Frames the parser must drop. Each must yield no packet, and a valid
+    /// frame fed afterwards must still parse.
     const REJECTED: &[(&str, &[u8])] = &[
         (
             "bad checksum",
@@ -394,17 +418,10 @@ mod tests {
         (
             "lowercase header",
             &[
-                0x69, 0x6D, 0x70, 0x72, 0x6F, 0x76, 0x01, 0x01, 0x01, 0x02, 0x82,
+                0x69, 0x6D, 0x70, 0x72, 0x6F, 0x76, 0x01, 0x01, 0x01, 0x02, 0xA2,
             ],
         ),
     ];
-
-    #[test]
-    fn rejected_frames_yield_no_packet() {
-        for &(name, bytes) in REJECTED {
-            assert_eq!(parse_one(bytes), None, "{name}");
-        }
-    }
 
     #[test]
     fn frame_without_checksum_yields_no_packet() {
@@ -458,16 +475,22 @@ mod tests {
     #[test]
     fn rpc_result_spec_vectors() {
         assert_eq!(
-            build_rpc_result(Command::GetDeviceInfo, &["FW", "1.0"]),
-            [0x03, 0x07, 0x02, 0x46, 0x57, 0x03, 0x31, 0x2E, 0x30]
+            build_rpc_result(Command::GetDeviceInfo, &["FW", "1.0", "S3", "Node"]),
+            [
+                0x03, 0x0F, 0x02, 0x46, 0x57, 0x03, 0x31, 0x2E, 0x30, 0x02, 0x53, 0x33, 0x04, 0x4E,
+                0x6F, 0x64, 0x65
+            ]
         );
         assert_eq!(
             build_rpc_result(Command::GetWifiNetworks, &[]),
             [0x04, 0x00]
         );
         assert_eq!(
-            build_rpc_result(Command::GetWifiNetworks, &["Home", "-45", ""]),
-            [0x04, 0x0A, 0x04, 0x48, 0x6F, 0x6D, 0x65, 0x03, 0x2D, 0x34, 0x35, 0x00]
+            build_rpc_result(Command::GetWifiNetworks, &["Home", "-45", "YES"]),
+            [
+                0x04, 0x0D, 0x04, 0x48, 0x6F, 0x6D, 0x65, 0x03, 0x2D, 0x34, 0x35, 0x03, 0x59, 0x45,
+                0x53
+            ]
         );
     }
 
@@ -476,13 +499,25 @@ mod tests {
         let cases: &[RpcCase] = &[
             ("empty", &[], Err("empty RPC data")),
             (
-                "unknown command 0x00",
+                "unassigned command 0x00",
                 &[0x00, 0x00],
                 Err("unknown command"),
             ),
+            // Get/Set Device Name and Get Network State are in the spec but
+            // this crate does not implement them.
             (
-                "unknown command 0x06",
+                "unsupported command 0x06 (Get/Set Device Name)",
                 &[0x06, 0x00],
+                Err("unknown command"),
+            ),
+            (
+                "unsupported command 0x07 (Get Network State)",
+                &[0x07, 0x00],
+                Err("unknown command"),
+            ),
+            (
+                "unassigned command 0x08",
+                &[0x08, 0x00],
                 Err("unknown command"),
             ),
             (
@@ -495,6 +530,7 @@ mod tests {
                 &[0x03, 0x00],
                 Ok((Command::GetDeviceInfo, &[])),
             ),
+            // The parser treats the payload as opaque bytes.
             (
                 "exact payload",
                 &[0x05, 0x02, 0x01, 0x61],
@@ -578,13 +614,16 @@ mod tests {
         ]
     }
 
-    /// Up to six strings of up to ten chars (40 bytes), so the encoded list
-    /// is at most 246 bytes and always fits the 1-byte length field.
-    fn string_list() -> impl Strategy<Value = Vec<String>> {
-        prop::collection::vec("\\PC{0,10}", 0..=6)
+    /// Up to `max_strings` strings of up to ten chars (40 bytes). With at
+    /// most six strings the encoded list is at most 246 bytes and fits the
+    /// 1-byte length field.
+    fn string_list(max_strings: usize) -> impl Strategy<Value = Vec<String>> {
+        prop::collection::vec("\\PC{0,10}", 0..=max_strings)
     }
 
     proptest! {
+        #![proptest_config(seeded(256))]
+
         /// `parse(build(x)) == x`, and the frame has the spec layout and checksum.
         #[test]
         fn frame_round_trip(
@@ -634,18 +673,20 @@ mod tests {
             prop_assert_eq!(got, want);
         }
 
-        /// Changing any byte except the length byte makes the frame unparseable:
-        /// header/version/type changes lose sync, data/checksum changes break the sum.
+        /// Changing any data or checksum byte breaks the sum, so the parser
+        /// rejects the frame. Header, version and type changes are the
+        /// controlled cases in `REJECTED`: a corrupt outer header can
+        /// legitimately resynchronize on a frame inside the payload.
         #[test]
-        fn corrupted_frame_is_rejected(
+        fn corrupted_data_or_checksum_is_rejected(
             ty in packet_type(),
             data in prop::collection::vec(any::<u8>(), 0..=32),
             index in any::<prop::sample::Index>(),
             flip in 1u8..=255,
         ) {
             let mut wire = build_packet(ty, &data);
-            let i = index.index(wire.len());
-            prop_assume!(i != HEADER.len() + 2);
+            let first_data = HEADER.len() + 3;
+            let i = first_data + index.index(wire.len() - first_data);
             wire[i] ^= flip;
             prop_assert_eq!(parse_one(&wire), None);
         }
@@ -682,10 +723,10 @@ mod tests {
 
     // Unicode string generation is slow in debug builds; 64 cases keep each under 100 ms.
     proptest! {
-        #![proptest_config(ProptestConfig::with_cases(64))]
+        #![proptest_config(seeded(64))]
 
         #[test]
-        fn rpc_result_round_trip(cmd in command(), strings in string_list()) {
+        fn rpc_result_round_trip(cmd in command(), strings in string_list(6)) {
             let refs: Vec<&str> = strings.iter().map(String::as_str).collect();
             let encoded = build_rpc_result(cmd, &refs);
             let (parsed_cmd, payload) = parse_rpc_command(&encoded).unwrap();
@@ -693,10 +734,11 @@ mod tests {
             prop_assert_eq!(parse_string_list(&payload).unwrap(), strings);
         }
 
-        /// Dropping the last byte of a list whose final string is non-empty truncates it.
+        /// Dropping the last byte of a list whose final string is non-empty
+        /// truncates it. Five strings plus the last one stay within 246 bytes.
         #[test]
         fn truncated_string_list_is_rejected(
-            mut strings in string_list(),
+            mut strings in string_list(5),
             last in "\\PC{1,10}",
         ) {
             strings.push(last);

@@ -11,20 +11,22 @@
 //! Invariants:
 //! - nothing panics on arbitrary bytes;
 //! - a packet the parser emits is a contiguous, re-encodable slice of its input;
-//! - `parse_string_list` is canonical: `Ok` means re-encoding gives the input;
-//! - after any input, everything the handler wrote is a sequence of whole
-//!   frames, and `state()`/`error()` equal the last state/error packet sent.
+//! - `parse_string_list` and `parse_rpc_command` agree with an independent
+//!   decoder on arbitrary bytes, and decode every valid encoding exactly;
+//! - after a known request followed by any input, the handler answers the
+//!   known request with the exact reply, everything it wrote is a sequence of
+//!   whole frames, and `state()`/`error()` equal the last state/error packet sent.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
 
-use common::{parse_frames, Session};
+use common::{command_frame, error_packet, result_packet, state_packet, string_payload, Session};
 use esp_idf_improv_wifi::packet::{
     build_packet, parse_rpc_command, parse_string_list, PacketParser,
 };
 use esp_idf_improv_wifi::{
-    ImprovError, ImprovState, ImprovWifiBuilder, PacketType, WifiNetwork, HEADER,
+    Command, ImprovError, ImprovState, ImprovWifiBuilder, PacketType, WifiNetwork, HEADER,
 };
 
 const ITERATIONS: usize = 300;
@@ -72,21 +74,73 @@ fn fuzz_packet_parser_frame_in_garbage() {
         });
 }
 
+/// Reference decoder for length-prefixed strings, as raw bytes.
+fn reference_string_list(mut data: &[u8]) -> Option<Vec<&[u8]>> {
+    let mut list = Vec::new();
+    while let Some((&len, rest)) = data.split_first() {
+        let len = usize::from(len);
+        if rest.len() < len {
+            return None;
+        }
+        let (string, tail) = rest.split_at(len);
+        list.push(string);
+        data = tail;
+    }
+    Some(list)
+}
+
+/// On arbitrary bytes both parsers accept exactly what the reference decoder
+/// accepts, with the same decoded values.
 #[test]
-fn fuzz_rpc_parsers() {
+fn fuzz_rpc_parsers_agree_with_reference() {
     bolero::check!()
         .with_iterations(ITERATIONS)
         .for_each(|bytes: &[u8]| {
-            if let Ok((_, payload)) = parse_rpc_command(bytes) {
-                assert!(payload.len() <= bytes.len());
+            let expected_list = reference_string_list(bytes).and_then(|list| {
+                list.into_iter()
+                    .map(|s| String::from_utf8(s.to_vec()).ok())
+                    .collect::<Option<Vec<String>>>()
+            });
+            assert_eq!(parse_string_list(bytes).ok(), expected_list);
+
+            let expected_rpc = match bytes {
+                [cmd] => Command::try_from(*cmd).ok().map(|c| (c, Vec::new())),
+                [cmd, len, rest @ ..] if usize::from(*len) <= rest.len() => Command::try_from(*cmd)
+                    .ok()
+                    .map(|c| (c, rest[..usize::from(*len)].to_vec())),
+                _ => None,
+            };
+            assert_eq!(parse_rpc_command(bytes).ok(), expected_rpc);
+        });
+}
+
+/// Valid encodings always decode to the strings they were built from, with
+/// trailing bytes after the RPC payload ignored.
+#[test]
+fn fuzz_rpc_parsers_decode_valid_encodings() {
+    bolero::check!()
+        .with_type::<(u8, Vec<String>, Vec<u8>)>()
+        .with_iterations(ITERATIONS)
+        .for_each(|(command, strings, trailing)| {
+            let command = Command::try_from(command % 5 + 1).unwrap();
+            let mut kept: Vec<String> = Vec::new();
+            let mut encoded_len = 0;
+            for s in strings {
+                let s: String = s.chars().take(10).collect();
+                if encoded_len + 1 + s.len() > 200 {
+                    break;
+                }
+                encoded_len += 1 + s.len();
+                kept.push(s);
             }
-            if let Ok(strings) = parse_string_list(bytes) {
-                let again: Vec<u8> = strings
-                    .iter()
-                    .flat_map(|s| std::iter::once(u8::try_from(s.len()).unwrap()).chain(s.bytes()))
-                    .collect();
-                assert_eq!(again, bytes);
-            }
+            let refs: Vec<&str> = kept.iter().map(String::as_str).collect();
+            let payload = string_payload(&refs);
+            assert_eq!(parse_string_list(&payload), Ok(kept.clone()));
+
+            let mut data = vec![command as u8, u8::try_from(payload.len()).unwrap()];
+            data.extend(&payload);
+            data.extend(trailing);
+            assert_eq!(parse_rpc_command(&data), Ok((command, payload)));
         });
 }
 
@@ -144,8 +198,24 @@ fn fuzz_handler_output_is_whole_frames_matching_state() {
                 .on_hostname(|arg| Ok(arg.unwrap_or("host").to_owned()));
             let mut session = Session::new(builder);
 
-            let input: Vec<u8> = packets.iter().take(8).flat_map(client_frame).collect();
+            // Two known requests first, so a handler that ignores commands fails.
+            let mut input = command_frame(Command::RequestCurrentState, &[]);
+            input.extend(command_frame(Command::GetDeviceInfo, &[]));
+            input.extend(packets.iter().take(8).flat_map(client_frame));
             let out = session.send(&input);
+
+            assert_eq!(
+                out[..4],
+                [
+                    error_packet(ImprovError::None),
+                    state_packet(ImprovState::Ready),
+                    error_packet(ImprovError::None),
+                    result_packet(
+                        Command::GetDeviceInfo,
+                        &["Nightwatch", "1.0.0", "ESP32-S3", "Safety Monitor"]
+                    ),
+                ]
+            );
 
             let last_state = out
                 .iter()
@@ -177,7 +247,5 @@ fn fuzz_handler_output_is_whole_frames_matching_state() {
                 last_error.map_or(ImprovError::None, |p| ImprovError::try_from(p.data[0])
                     .unwrap())
             );
-            // The output is also well-formed when parsed afresh.
-            let _ = parse_frames(&session.wire.take_output());
         });
 }

@@ -24,6 +24,7 @@ use esp_idf_improv_wifi::{
     Command, ImprovError, ImprovState, ImprovWifiBuilder, PacketType, WifiNetwork,
 };
 use proptest::prelude::*;
+use proptest::test_runner::RngSeed;
 
 type Calls<T> = Rc<RefCell<Vec<T>>>;
 
@@ -165,6 +166,13 @@ fn can_provision_again_after_provisioned() {
 }
 
 proptest! {
+    // Fixed seed, so PR runs replay the same inputs.
+    #![proptest_config(ProptestConfig {
+        cases: 256,
+        rng_seed: RngSeed::Fixed(0x1A9B_0051),
+        ..ProptestConfig::default()
+    })]
+
     /// Any non-empty SSID and any password reach the callback unchanged and end Provisioned.
     #[test]
     fn wifi_settings_reach_the_callback(ssid in "\\PC{1,30}", password in "\\PC{0,30}") {
@@ -197,6 +205,10 @@ fn advertise_state_sends_current_state() {
     assert_eq!(parse_frames(&session.wire.take_output()), [ready()]);
 }
 
+/// The spec also requires a provisioned device to send the provisioning
+/// result (the redirect URL) after the state. This crate does not, so the
+/// provisioned case checks that the state is sent and does not forbid more.
+/// Known gap; production code is unchanged.
 #[test]
 fn request_current_state_reports_the_state() {
     let (builder, _) = connect_recorder(ImprovWifiBuilder::new(common::device_info()), "url");
@@ -206,9 +218,10 @@ fn request_current_state_reports_the_state() {
     assert_eq!(session.send(&request), [no_error(), ready()]);
 
     session.send(&wifi_settings_frame("Net", "pw"));
-    assert_eq!(
-        session.send(&request),
-        [no_error(), state_packet(ImprovState::Provisioned)]
+    let out = session.send(&request);
+    assert!(
+        out.contains(&state_packet(ImprovState::Provisioned)),
+        "{out:?}"
     );
 }
 
@@ -292,6 +305,11 @@ fn commands_without_their_callback_are_unknown_rpc() {
 }
 
 // --- hostname ------------------------------------------------------------
+//
+// Legacy set encoding: these tests send the new hostname as a length-prefixed
+// string inside the RPC data, which is what the handler parses. The spec puts
+// the raw hostname bytes directly after the RPC length byte. Known gap;
+// production code is unchanged.
 
 fn hostname_session() -> (Session, Calls<Option<String>>) {
     let calls: Calls<Option<String>> = Rc::default();
