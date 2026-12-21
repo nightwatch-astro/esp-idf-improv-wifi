@@ -1,8 +1,16 @@
 lanes:
   lint: {tier: pr, events: [pull_request]}
   # A small crate. The host build enables no features,
-  # so it needs no ESP toolchain.
-  rust: {}
+  # so it needs no ESP toolchain. One package, so selection is crate-level: every change runs the
+  # whole crate except known docs-only files. Source, tests, manifests, nextest config and CI
+  # inputs all run it. The merge queue forces it (force below).
+  rust:
+    paths:
+      - "**"
+      - "!**/*.md"
+      - "!LICENSE"
+      - "!.github/CODEOWNERS"
+      - "!.github/ISSUE_TEMPLATE/**"
   # The heavy tier: release verification. No paths: a heavy lane takes none.
   heavy:
     tier: heavy
@@ -15,3 +23,10 @@ lanes:
   secrets-scan: {}
   pr-title:
     events: [pull_request]
+# The merge queue runs the full suite whatever the paths say. Setting force replaces the
+# defaults, so push, schedule and dispatch are listed again.
+force:
+  push: all
+  schedule: all
+  workflow_dispatch: all
+  merge_group: all
