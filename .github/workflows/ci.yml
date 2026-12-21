@@ -91,11 +91,9 @@ jobs:
       - name: Test
         run: cargo nextest run --no-default-features
 
-      - name: Check
-        run: cargo check --no-default-features
-
-      - name: Verify publishable
-        run: cargo publish --dry-run --no-default-features
+      # No cargo check (Clippy and nextest build the crate) and no publish dry-run here:
+      # heavy.yml runs cargo package on release PRs and nightly, and publish-dry-run.yml
+      # rehearses the release publisher.
 
   supply-chain:
     needs: plan
