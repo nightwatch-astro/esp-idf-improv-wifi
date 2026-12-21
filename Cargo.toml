@@ -34,3 +34,10 @@ mem_forget = "warn"
 esp-idf-svc = { version = "0.53", default-features = false, optional = true }
 log = "0.4"
 thiserror = "2"
+
+[dev-dependencies]
+# Property tests (round-trips, parser invariants) in `src/packet.rs`, `src/protocol.rs`, `tests/`.
+proptest = "1"
+# Fuzz harnesses (`tests/fuzz_packet.rs`): bounded replay under `cargo test`,
+# open-ended under `cargo bolero test`.
+bolero = "0.13"

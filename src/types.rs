@@ -197,65 +197,78 @@ pub struct WifiCredentials {
 mod tests {
     use super::*;
 
-    #[test]
-    fn test_improv_state_roundtrip() {
-        for &(val, expected) in &[
-            (0x02u8, ImprovState::Ready),
-            (0x03, ImprovState::Provisioning),
-            (0x04, ImprovState::Provisioned),
-        ] {
-            assert_eq!(ImprovState::try_from(val), Ok(expected));
-            assert_eq!(expected as u8, val);
-        }
-        assert!(ImprovState::try_from(0x00).is_err());
-        assert!(ImprovState::try_from(0xFF).is_err());
+    /// Checks one enum against the Improv spec code points: every byte
+    /// 0..=255 either maps to the listed variant (and back) or is rejected
+    /// with the byte itself as the error.
+    macro_rules! assert_code_points {
+        ($ty:ty, [$(($byte:expr, $variant:expr)),+ $(,)?]) => {{
+            let table: &[(u8, $ty)] = &[$(($byte, $variant)),+];
+            for byte in 0..=u8::MAX {
+                let listed = table.iter().find(|(b, _)| *b == byte).map(|(_, v)| *v);
+                assert_eq!(
+                    <$ty>::try_from(byte),
+                    listed.ok_or(byte),
+                    "{} byte {byte:#04x}",
+                    stringify!($ty),
+                );
+            }
+            for (byte, variant) in table {
+                assert_eq!(*variant as u8, *byte, "{} {variant:?}", stringify!($ty));
+            }
+        }};
     }
 
     #[test]
-    fn test_improv_error_roundtrip() {
-        for &(val, expected) in &[
-            (0x00u8, ImprovError::None),
-            (0x01, ImprovError::InvalidRpc),
-            (0x02, ImprovError::UnknownRpc),
-            (0x03, ImprovError::UnableToConnect),
-            (0x05, ImprovError::BadHostname),
-            (0xFF, ImprovError::Unknown),
-        ] {
-            assert_eq!(ImprovError::try_from(val), Ok(expected));
-            assert_eq!(expected as u8, val);
-        }
-        assert!(ImprovError::try_from(0x04).is_err());
-        assert!(ImprovError::try_from(0x06).is_err());
+    fn improv_state_code_points() {
+        assert_code_points!(
+            ImprovState,
+            [
+                (0x02, ImprovState::Ready),
+                (0x03, ImprovState::Provisioning),
+                (0x04, ImprovState::Provisioned),
+            ]
+        );
     }
 
     #[test]
-    fn test_packet_type_roundtrip() {
-        for &(val, expected) in &[
-            (0x01u8, PacketType::CurrentState),
-            (0x02, PacketType::ErrorState),
-            (0x03, PacketType::RpcCommand),
-            (0x04, PacketType::RpcResult),
-        ] {
-            assert_eq!(PacketType::try_from(val), Ok(expected));
-            assert_eq!(expected as u8, val);
-        }
-        assert!(PacketType::try_from(0x00).is_err());
-        assert!(PacketType::try_from(0x05).is_err());
+    fn improv_error_code_points() {
+        assert_code_points!(
+            ImprovError,
+            [
+                (0x00, ImprovError::None),
+                (0x01, ImprovError::InvalidRpc),
+                (0x02, ImprovError::UnknownRpc),
+                (0x03, ImprovError::UnableToConnect),
+                (0x05, ImprovError::BadHostname),
+                (0xFF, ImprovError::Unknown),
+            ]
+        );
     }
 
     #[test]
-    fn test_command_roundtrip() {
-        for &(val, expected) in &[
-            (0x01u8, Command::WifiSettings),
-            (0x02, Command::RequestCurrentState),
-            (0x03, Command::GetDeviceInfo),
-            (0x04, Command::GetWifiNetworks),
-            (0x05, Command::GetSetHostname),
-        ] {
-            assert_eq!(Command::try_from(val), Ok(expected));
-            assert_eq!(expected as u8, val);
-        }
-        assert!(Command::try_from(0x00).is_err());
-        assert!(Command::try_from(0xFF).is_err());
+    fn packet_type_code_points() {
+        assert_code_points!(
+            PacketType,
+            [
+                (0x01, PacketType::CurrentState),
+                (0x02, PacketType::ErrorState),
+                (0x03, PacketType::RpcCommand),
+                (0x04, PacketType::RpcResult),
+            ]
+        );
+    }
+
+    #[test]
+    fn command_code_points() {
+        assert_code_points!(
+            Command,
+            [
+                (0x01, Command::WifiSettings),
+                (0x02, Command::RequestCurrentState),
+                (0x03, Command::GetDeviceInfo),
+                (0x04, Command::GetWifiNetworks),
+                (0x05, Command::GetSetHostname),
+            ]
+        );
     }
 }
