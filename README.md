@@ -8,7 +8,7 @@ Transport-agnostic core that works on any `std::io::Read + Write` stream, with a
 
 - **Full Improv v1 protocol**: packet framing, state machine, all 5 RPC commands
 - **Transport-agnostic**: core logic works with any `Read + Write` stream
-- **Host-testable**: 34 tests run on desktop without ESP32 hardware
+- **Host-testable**: Tests run on desktop without ESP32 hardware
 - **ESP-IDF integration**: optional UART transport via `esp-idf-svc` feature flag
 - **Builder API**: fluent configuration with callbacks for WiFi, scanning, and hostname
 

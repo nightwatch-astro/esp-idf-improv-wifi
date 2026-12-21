@@ -1,0 +1,10 @@
+# cargo-mutants configuration (report-only; not a CI gate).
+# Run scoped on the host, without `--all-features` (`esp-idf-svc` needs the ESP toolchain):
+#   cargo mutants --file src/packet.rs --jobs 2 --no-shuffle --timeout 10
+exclude_globs = ["tests/**", "examples/**", "benches/**"]
+exclude_re = [
+    "impl (fmt::)?(Display|Debug) for",
+    "impl (core::)?fmt::(Display|Debug) for",
+    "<impl (fmt::)?(Display|Debug) for .*>::fmt",
+    ".*::fmt",
+]
