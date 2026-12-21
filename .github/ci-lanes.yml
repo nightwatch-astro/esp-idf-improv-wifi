@@ -2,15 +2,21 @@ lanes:
   lint: {tier: pr, events: [pull_request]}
   # A small crate. The host build enables no features,
   # so it needs no ESP toolchain. One package, so selection is crate-level: every change runs the
-  # whole crate except known docs-only files. Source, tests, manifests, nextest config and CI
-  # inputs all run it. The merge queue forces it (force below).
+  # whole crate except the exact files below, which no build or test reads. Any other file,
+  # including a new or renamed one, runs it. The merge queue forces it (force below).
   rust:
     paths:
       - "**"
-      - "!**/*.md"
+      - "!README.md"
+      - "!CHANGELOG.md"
+      - "!CONTRIBUTING.md"
+      - "!CLA.md"
       - "!LICENSE"
       - "!.github/CODEOWNERS"
-      - "!.github/ISSUE_TEMPLATE/**"
+      - "!.github/pull_request_template.md"
+      - "!.github/ISSUE_TEMPLATE/bug_report.yml"
+      - "!.github/ISSUE_TEMPLATE/config.yml"
+      - "!.github/ISSUE_TEMPLATE/feature_request.yml"
   # The heavy tier: release verification. No paths: a heavy lane takes none.
   heavy:
     tier: heavy
