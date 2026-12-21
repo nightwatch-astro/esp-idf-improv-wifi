@@ -36,6 +36,9 @@ jobs:
       # and the branch pattern to tell it from any other PR.
       bot-login: ${{ vars.RELEASE_APP_BOT_LOGIN }}
       release-pr-head-ref: "release-please--*"
+      # A release PR that changes only the changelog or the manifest still runs the supply-chain
+      # scan, not lint alone.
+      release-pr-lanes: '["lint", "supply-chain"]'
 
   # The crate has no Cargo.lock, so the built-in Rust checks (clippy --locked) cannot run.
   # fmt and clippy stay in the rust job; this job runs the repository's pre-commit hooks.
@@ -88,14 +91,27 @@ jobs:
         if: ${{ github.event_name == 'pull_request' }}
         run: cargo clippy --no-default-features --all-targets -- -D warnings
 
+      # The ci profile writes JUnit to target/nextest/ci/junit.xml; the artifact keeps test durations.
       - name: Test
-        run: cargo nextest run --no-default-features
+        run: cargo nextest run --no-default-features --profile ci
 
-      - name: Check
-        run: cargo check --no-default-features
+      - name: Upload JUnit
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-nextest
+          path: target/nextest/ci/junit.xml
+          if-no-files-found: ignore
+          retention-days: 14
 
-      - name: Verify publishable
-        run: cargo publish --dry-run --no-default-features
+      # nextest does not run doctests (the packet example). The merge queue and main run them.
+      - name: Doc tests
+        if: ${{ github.event_name != 'pull_request' }}
+        run: cargo test --doc --no-default-features
+
+      # No cargo check (Clippy and nextest build the crate) and no publish dry-run here:
+      # heavy.yml runs cargo package on release PRs and nightly, and publish-dry-run.yml
+      # rehearses the release publisher.
 
   supply-chain:
     needs: plan

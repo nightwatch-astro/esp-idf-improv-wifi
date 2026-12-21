@@ -2,7 +2,8 @@
 #
 # The heavy tier (T3). It runs on dispatch, the ci:heavy label, the nightly schedule and the
 # release PR. No suite in this repository is heavy by itself, so the tier is a release check:
-# the host build without the ESP toolchain and a packaging check, and a failure blocks the release.
+# the host build without the ESP toolchain, a packaging check and a check on the declared
+# rust-version, and a failure blocks the release.
 name: heavy
 
 on:
@@ -45,6 +46,18 @@ jobs:
 
       - name: Package
         run: cargo package --no-default-features
+
+      # The declared rust-version must still build the crate at the exact release head. The crate has
+      # no committed Cargo.lock, so resolve one that prefers dependency versions the MSRV accepts.
+      # The esp-idf-svc feature cannot be checked: esp-idf-svc 0.53 pulls dependencies that need
+      # edition 2024 (Rust 1.85) and the ESP toolchain, so the host check covers the default features.
+      - name: Check on the declared rust-version
+        run: |
+          msrv=$(cargo metadata --no-deps --format-version 1 | jq -er '.packages[0].rust_version')
+          rustup toolchain install "$msrv" --profile minimal
+          rm -f Cargo.lock
+          CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback cargo generate-lockfile
+          cargo "+$msrv" check --locked --no-default-features
 
   # A plain job that fails unless every heavy job succeeded, so a skipped heavy job fails it too.
   heavy-gate:
