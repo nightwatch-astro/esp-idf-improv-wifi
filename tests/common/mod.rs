@@ -136,9 +136,14 @@ impl Session {
     /// the packets it wrote.
     pub fn send(&mut self, bytes: &[u8]) -> Vec<RawPacket> {
         self.wire.queue_input(bytes);
-        while self.wire.has_input() {
+        // Each call reads at least one byte, so `bytes.len()` calls are enough.
+        for _ in 0..bytes.len() {
+            if !self.wire.has_input() {
+                break;
+            }
             self.handler.process().expect("transport does not fail");
         }
+        assert!(!self.wire.has_input(), "handler stopped reading its input");
         parse_frames(&self.wire.take_output())
     }
 }
