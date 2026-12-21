@@ -19,13 +19,11 @@ on:
 
 permissions: {}
 
-# Only new commits (opened, synchronize, reopened) cancel the PR's older run. A title or body
-# edit, a label or ready_for_review waits for the running attempt instead of killing a code check
-# that is still valid, and still runs afterwards so pr-title, the draft check and ci:heavy see it.
-# Runs on main and in the merge queue are never cancelled: the queue drops runs it no longer needs.
+# A new push cancels the PR's older run. Runs on main and in the merge queue are never
+# cancelled: the queue drops runs it no longer needs.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && contains(fromJSON('["opened", "synchronize", "reopened"]'), github.event.action) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # Decides which lanes run. The lanes are in .github/ci-lanes.yml.
