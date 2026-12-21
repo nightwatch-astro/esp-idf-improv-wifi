@@ -1,24 +1,17 @@
 lanes:
   lint: {tier: pr, events: [pull_request]}
-  # Light: a small crate. The host build enables no features,
+  # A small crate. The host build enables no features,
   # so it needs no ESP toolchain.
   rust: {}
-  # The heavy tier: release verification on a pool runner. No paths: a heavy lane takes none.
+  # The heavy tier: release verification. No paths: a heavy lane takes none.
   heavy:
     tier: heavy
-    class: heavy
     jobs: 1
-  # Hosted only: these audits gain nothing from the pool.
   # Fails a release-please--* branch that the release App did not open.
   release-guard:
-    class: hosted
     events: [pull_request]
-  supply-chain:
-    class: hosted
-  security:
-    class: hosted
-  secrets-scan:
-    class: hosted
+  supply-chain: {}
+  security: {}
+  secrets-scan: {}
   pr-title:
-    class: hosted
     events: [pull_request]

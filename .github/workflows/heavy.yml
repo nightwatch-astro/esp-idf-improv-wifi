@@ -3,21 +3,16 @@
 # The heavy tier (T3). It runs on dispatch, the ci:heavy label, the nightly schedule and the
 # release PR. No suite in this repository is heavy by itself, so the tier is a release check:
 # the host build without the ESP toolchain and a packaging check, and a failure blocks the release.
-# Routing is best-effort: the pool when a heavy runner is idle, else the fallback.
 name: heavy
 
 on:
   workflow_call:
-    inputs:
-      runs-on:
-        type: string
-        default: '"ubuntu-latest"'
 
 permissions: {}
 
 jobs:
   release-verify:
-    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
@@ -38,7 +33,7 @@ jobs:
         with:
           toolchain: stable
 
-      - uses: sjors-agentic/ci-workflows/actions/setup-ci@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
+      - uses: sjors-agentic/ci-workflows/actions/setup-ci@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
         with:
           install: none
 
