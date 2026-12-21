@@ -38,6 +38,9 @@ jobs:
       # and the branch pattern to tell it from any other PR.
       bot-login: ${{ vars.RELEASE_APP_BOT_LOGIN }}
       release-pr-head-ref: "release-please--*"
+      # A release PR that changes only the changelog or the manifest still runs the supply-chain
+      # scan, not lint alone.
+      release-pr-lanes: '["lint", "supply-chain"]'
 
   # The crate has no Cargo.lock, so the built-in Rust checks (clippy --locked) cannot run.
   # fmt and clippy stay in the rust job; this job runs the repository's pre-commit hooks.
