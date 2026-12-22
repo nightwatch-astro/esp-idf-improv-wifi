@@ -52,13 +52,14 @@ jobs:
       languages: '["auto", "!rust"]'
 
   # Stays local: the crate has no Cargo.lock (the shared test.yml runs nextest --locked). The host
-  # build enables no features, so it never needs the ESP toolchain.
+  # build enables no features, so it never needs the ESP toolchain. The job also holds the publish
+  # dry run of release.yml as a step, so a pull request starts one job fewer.
   rust:
     name: fmt · clippy · test
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).rust }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
     env:
@@ -82,6 +83,28 @@ jobs:
         with:
           install: none
           cargo-tools: cargo-nextest
+
+      # The publish dry run rehearses .github/workflows/release.yml on a pull request. It publishes
+      # nothing and holds no id-token. On a release PR the version is new, so cargo packages and
+      # verifies the crate. On another PR crates.io already has the version, so the plan skips it
+      # with a notice and the guard, channel and plan steps still run. The job stays on
+      # ubuntu-latest: publish-crates refuses any other runner. It runs before any step writes
+      # into the work tree, because cargo publish refuses a dirty one.
+      - name: The tag a release of this version gets
+        id: tag
+        if: ${{ github.event_name == 'pull_request' }}
+        run: |
+          set -euo pipefail
+          version=$(jq -er '."."' .release-please-manifest.json)
+          echo "tag=v${version}" >> "$GITHUB_OUTPUT"
+      - name: Publish dry run (release.yml)
+        if: ${{ github.event_name == 'pull_request' }}
+        uses: sjors-agentic/ci-workflows/actions/publish-crates@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
+        with:
+          tag: ${{ steps.tag.outputs.tag }}
+          environment: release
+          dry-run: "true"
+          no-verify: "true"
 
       - name: Format
         if: ${{ github.event_name == 'pull_request' }}
@@ -109,9 +132,8 @@ jobs:
         if: ${{ github.event_name != 'pull_request' }}
         run: cargo test --doc --no-default-features
 
-      # No cargo check (Clippy and nextest build the crate) and no publish dry-run here:
-      # heavy.yml runs cargo package on release PRs and nightly, and publish-dry-run.yml
-      # rehearses the release publisher.
+      # No cargo check (Clippy and nextest build the crate). heavy.yml runs cargo package on
+      # release PRs and nightly, and the publish dry run above rehearses the release publisher.
 
   supply-chain:
     needs: plan
