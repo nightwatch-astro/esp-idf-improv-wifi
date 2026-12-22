@@ -139,6 +139,80 @@ fn replay_packet_parser_frame_in_garbage_corpus() {
     }
 }
 
+/// A stream of one frame between runs of bytes that cannot start a frame, fed in
+/// chunks cut at arbitrary points, yields the same single packet as one unbroken feed:
+/// the parser keeps its state across `feed_all` calls. Exactly one chunk reports it.
+fn check_split_invariance(before: &[u8], kind: u8, data: &[u8], after: &[u8], cuts: &[u16]) {
+    let packet_type = PacketType::try_from(kind % 4 + 1).unwrap();
+    let data = &data[..data.len().min(255)];
+    let no_header_start = |bytes: &[u8]| -> Vec<u8> {
+        bytes
+            .iter()
+            .map(|&b| if b == HEADER[0] { b'H' } else { b })
+            .collect()
+    };
+    let mut stream = no_header_start(before);
+    stream.extend(build_packet(packet_type, data));
+    stream.extend(no_header_start(after));
+
+    let mut cuts: Vec<usize> = cuts
+        .iter()
+        .map(|&c| usize::from(c) % (stream.len() + 1))
+        .collect();
+    cuts.sort_unstable();
+    let mut chunks = Vec::new();
+    let mut start = 0;
+    for cut in cuts {
+        chunks.push(&stream[start..cut]);
+        start = cut;
+    }
+    chunks.push(&stream[start..]);
+
+    let whole = PacketParser::new().feed_all(&stream);
+    assert_eq!(
+        whole,
+        Some(RawPacket {
+            packet_type,
+            data: data.to_vec()
+        })
+    );
+
+    let mut parser = PacketParser::new();
+    let found: Vec<RawPacket> = chunks
+        .iter()
+        .filter_map(|chunk| parser.feed_all(chunk))
+        .collect();
+    assert_eq!(
+        found,
+        vec![whole.unwrap()],
+        "chunk lengths {:?}",
+        chunks.iter().map(|c| c.len()).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn fuzz_packet_parser_split_invariance() {
+    bolero::check!()
+        .with_type::<(Vec<u8>, u8, Vec<u8>, Vec<u8>, Vec<u16>)>()
+        .with_iterations(ITERATIONS)
+        .for_each(|(before, kind, data, after, cuts)| {
+            check_split_invariance(before, *kind, data, after, cuts);
+        });
+}
+
+#[test]
+fn replay_packet_parser_split_invariance_corpus() {
+    // Cuts inside the header, the version, the length, the data and the checksum,
+    // at both ends, and many cuts at once.
+    let every_byte: Vec<u16> = (0..20).collect();
+    check_split_invariance(&[], 0, &[], &[], &[]);
+    check_split_invariance(&[], 1, &[0x02], &[], &[3]);
+    check_split_invariance(&[0x00, 0xFF], 2, &[0x01, 0x02, 0x03], &[0x00], &[8, 10]);
+    check_split_invariance(&[], 3, &[0xAA; 255], &[], &[0, 6, 7, 8, 9]);
+    check_split_invariance(&[0x49, 0x49], 4, &[0x49; 5], &[0x01, 0x02], &every_byte);
+    check_split_invariance(&[0x01], 7, &[0x00; 300], &[], &[u16::MAX]);
+}
+
 /// Reference decoder for length-prefixed strings, as raw bytes.
 fn reference_string_list(mut data: &[u8]) -> Option<Vec<&[u8]>> {
     let mut list = Vec::new();
