@@ -5,4 +5,5 @@
   extends: ["github>sjors-agentic/ci-workflows//renovate/default"],
   // The pre-commit manager is off by default.
   "pre-commit": { enabled: true },
+  lockFileMaintenance: { enabled: false },
 }
