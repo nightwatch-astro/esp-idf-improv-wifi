@@ -1,18 +1,22 @@
 # Managed CI: do not edit job logic here. Change parameters, or the shared workflows in sjors-agentic/ci-workflows.
 #
+# CodeQL runs nightly and on a published release, never on a pull request, merge group or push.
 # No ruleset requires CodeQL: its results land in code scanning, its failures on this run.
-name: CodeQL
+name: codeql
 
 on:
   schedule:
-    - cron: '17 4 * * *'
+    - cron: "17 4 * * *"
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions: {}
 
 jobs:
   codeql:
-    uses: sjors-agentic/ci-workflows/.github/workflows/codeql.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
+    if: github.event_name != 'release' || !github.event.release.prerelease
+    uses: sjors-agentic/ci-workflows/.github/workflows/codeql.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
     permissions:
       contents: read
       security-events: write

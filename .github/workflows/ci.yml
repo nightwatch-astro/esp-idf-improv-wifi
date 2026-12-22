@@ -1,7 +1,6 @@
 # Managed CI: do not edit job logic here. Change parameters, or the shared workflows in sjors-agentic/ci-workflows.
 #
-# Pool routing is best-effort: when the pool is busy or unreachable, a routed job runs on
-# ubuntu-latest instead. ci-gate is the one check a ruleset should require.
+# ci-gate is the one check a ruleset should require.
 name: CI
 
 on:
@@ -27,9 +26,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Decides which lanes run and where. The lanes are in .github/ci-lanes.yml.
+  # Decides which lanes run. The lanes are in .github/ci-lanes.yml.
   plan:
-    uses: sjors-agentic/ci-workflows/.github/workflows/plan.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/plan.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
     permissions:
       contents: read
     with:
@@ -37,21 +36,20 @@ jobs:
       # and the branch pattern to tell it from any other PR.
       bot-login: ${{ vars.RELEASE_APP_BOT_LOGIN }}
       release-pr-head-ref: "release-please--*"
-      blacksmith-enabled: ${{ vars.BLACKSMITH_ENABLED }}
-    secrets:
-      RUNNER_SELECT_APP_KEY: ${{ secrets.RUNNER_SELECT_APP_KEY }}
+      # A release PR that changes only the changelog or the manifest still runs the supply-chain
+      # scan, not lint alone.
+      release-pr-lanes: '["lint", "supply-chain"]'
 
   # The crate has no Cargo.lock, so the built-in Rust checks (clippy --locked) cannot run.
   # fmt and clippy stay in the rust job; this job runs the repository's pre-commit hooks.
   lint:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).lint }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/lint.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/lint.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
     permissions:
       contents: read
     with:
       languages: '["auto", "!rust"]'
-      runs-on: ${{ needs.plan.outputs.runs-on-light }}
 
   # Stays local: the crate has no Cargo.lock (the shared test.yml runs nextest --locked). The host
   # build enables no features, so it never needs the ESP toolchain.
@@ -59,7 +57,7 @@ jobs:
     name: fmt · clippy · test
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).rust }}
-    runs-on: ${{ fromJSON(needs.plan.outputs.runs-on-light || '"ubuntu-latest"') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
@@ -78,9 +76,9 @@ jobs:
           toolchain: stable
           components: rustfmt, clippy
 
-      # Caches follow sjors-agentic/ci-workflows docs/caching.md: rust-cache on hosted runners, the
-      # host's sccache on the pool. Only trusted runs save.
-      - uses: sjors-agentic/ci-workflows/actions/setup-ci@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
+      # Caches follow sjors-agentic/ci-workflows docs/caching.md: rust-cache on hosted runners.
+      # Only trusted runs save.
+      - uses: sjors-agentic/ci-workflows/actions/setup-ci@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
         with:
           install: none
           cargo-tools: cargo-nextest
@@ -93,26 +91,39 @@ jobs:
         if: ${{ github.event_name == 'pull_request' }}
         run: cargo clippy --no-default-features --all-targets -- -D warnings
 
+      # The ci profile writes JUnit to target/nextest/ci/junit.xml; the artifact keeps test durations.
       - name: Test
-        run: cargo nextest run --no-default-features
+        run: cargo nextest run --no-default-features --profile ci
 
-      - name: Check
-        run: cargo check --no-default-features
+      - name: Upload JUnit
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-nextest
+          path: target/nextest/ci/junit.xml
+          if-no-files-found: ignore
+          retention-days: 14
 
-      - name: Verify publishable
-        run: cargo publish --dry-run --no-default-features
+      # nextest does not run doctests (the packet example). The merge queue and main run them.
+      - name: Doc tests
+        if: ${{ github.event_name != 'pull_request' }}
+        run: cargo test --doc --no-default-features
+
+      # No cargo check (Clippy and nextest build the crate) and no publish dry-run here:
+      # heavy.yml runs cargo package on release PRs and nightly, and publish-dry-run.yml
+      # rehearses the release publisher.
 
   supply-chain:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['supply-chain'] }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/supply-chain.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/supply-chain.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
     permissions:
       contents: read
 
   security:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).security }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/security.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/security.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
     permissions:
       contents: read
       actions: read
@@ -120,27 +131,25 @@ jobs:
   secrets-scan:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['secrets-scan'] }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/secrets-scan.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/secrets-scan.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
     permissions:
       contents: read
 
   pr-title:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['pr-title'] }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/pr-title.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/pr-title.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
     permissions: {}
 
   # The heavy tier (docs/test-tiers.md). It runs on dispatch, the ci:heavy label and a release
   # PR, and nightly in nightly.yml. Any other run skips it, and ci-gate accepts the skip.
-  # ci-gate requires this job on a release-please PR (plan sees it by bot-login and branch). Routing is best-effort.
+  # ci-gate requires this job on a release-please PR (plan sees it by bot-login and branch).
   heavy:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).heavy }}
     uses: ./.github/workflows/heavy.yml
     permissions:
       contents: read
-    with:
-      runs-on: ${{ needs.plan.outputs.runs-on-heavy }}
 
   # Only the release App's release-please PR from this repository runs the heavy tier, so a PR
   # from another branch named release-please--* fails here and cannot merge past the required ci-gate.
@@ -169,7 +178,7 @@ jobs:
   ci-gate:
     if: ${{ always() }}
     needs: [plan, release-guard, lint, rust, supply-chain, security, secrets-scan, pr-title, heavy]
-    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
     permissions: {}
     with:
       needs: ${{ toJSON(needs) }}
