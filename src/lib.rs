@@ -35,3 +35,5 @@ pub const DEFAULT_BAUD_RATE: u32 = 115_200;
 
 /// Maximum packet data length (1-byte length field).
 pub const MAX_DATA_LENGTH: usize = 255;
+
+// scratch: source-only change, do not merge
