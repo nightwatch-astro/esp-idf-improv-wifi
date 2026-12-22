@@ -37,8 +37,9 @@ jobs:
       bot-login: ${{ vars.RELEASE_APP_BOT_LOGIN }}
       release-pr-head-ref: "release-please--*"
       # A release PR that changes only the changelog or the manifest still runs the supply-chain
-      # scan, not lint alone.
-      release-pr-lanes: '["lint", "supply-chain"]'
+      # scan, not lint alone, and the rust job, whose publisher dry run checks the manifest's
+      # version (cargo package in the heavy tier does not).
+      release-pr-lanes: '["lint", "rust", "supply-chain"]'
 
   # The crate has no Cargo.lock, so the built-in Rust checks (clippy --locked) cannot run.
   # fmt and clippy stay in the rust job; this job runs the repository's pre-commit hooks.
@@ -70,6 +71,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # A pull request needs the merge commit's first parent, to list the files it changes.
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
@@ -84,6 +87,20 @@ jobs:
           install: none
           cargo-tools: cargo-nextest
 
+      # The publisher dry run runs on a pull request only when the PR changes the release path: the
+      # six paths of the deleted publish-dry-run.yml, and this file, which now holds the steps. An
+      # unrelated source change then never depends on a crates.io lookup. --no-renames lists both
+      # sides of a rename. If the diff cannot run, the step fails the job.
+      - name: Does the pull request change the release path
+        id: release-path
+        if: ${{ github.event_name == 'pull_request' }}
+        run: |
+          set -euo pipefail
+          git diff --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed.txt"
+          changed=false
+          if grep -qxE '\.github/workflows/(release|ci)\.yml|\.github/release-families\.yml|\.release-please-manifest\.json|Cargo\.toml|Cargo\.lock' "$RUNNER_TEMP/changed.txt"; then changed=true; fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+
       # The publish dry run rehearses .github/workflows/release.yml on a pull request. It publishes
       # nothing and holds no id-token. On a release PR the version is new, so cargo packages and
       # verifies the crate. On another PR crates.io already has the version, so the plan skips it
@@ -92,13 +109,13 @@ jobs:
       # into the work tree, because cargo publish refuses a dirty one.
       - name: The tag a release of this version gets
         id: tag
-        if: ${{ github.event_name == 'pull_request' }}
+        if: ${{ github.event_name == 'pull_request' && steps.release-path.outputs.changed == 'true' }}
         run: |
           set -euo pipefail
           version=$(jq -er '."."' .release-please-manifest.json)
           echo "tag=v${version}" >> "$GITHUB_OUTPUT"
       - name: Publish dry run (release.yml)
-        if: ${{ github.event_name == 'pull_request' }}
+        if: ${{ github.event_name == 'pull_request' && steps.release-path.outputs.changed == 'true' }}
         uses: sjors-agentic/ci-workflows/actions/publish-crates@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
         with:
           tag: ${{ steps.tag.outputs.tag }}
