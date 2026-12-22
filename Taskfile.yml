@@ -1,0 +1,33 @@
+# esp-idf-improv-wifi task runner. Run `task` to list tasks.
+# setup, lint, lint-changed, check, test, test-heavy and ci come from sjors-agentic/ci-workflows at
+# an exact release tag, which Renovate bumps (ci-workflows docs/taskfiles.md). check-rust and
+# test-rust are local: the shared rust.yml passes --locked, and this crate ships no Cargo.lock.
+# The commands match the ci.yml test job (the default features build without the ESP toolchain).
+version: '3.55'
+
+vars:
+  LANGS: rust
+
+includes:
+  ci:
+    taskfile: https://github.com/sjors-agentic/ci-workflows.git//taskfiles/ci.yml?ref=v3.4.0
+    flatten: true
+
+tasks:
+  default:
+    desc: List the tasks.
+    silent: true
+    cmds:
+      - task --list
+
+  check-rust:
+    desc: Rust format and clippy, without the esp-idf-svc feature.
+    cmds:
+      - cargo fmt --all --check
+      - cargo clippy --no-default-features --all-targets -- -D warnings
+
+  test-rust:
+    desc: Rust tests (nextest, then doc tests, which nextest does not run), without the esp-idf-svc feature.
+    cmds:
+      - cargo nextest run --no-default-features --no-tests=warn
+      - cargo test --doc --no-default-features
