@@ -54,7 +54,16 @@ jobs:
       - name: Check on the declared rust-version
         run: |
           msrv=$(cargo metadata --no-deps --format-version 1 | jq -er '.packages[0].rust_version')
+          # A two-part floor such as 1.100 means 1.100.0, but rustup resolves it to the newest patch.
+          if [[ $msrv =~ ^[0-9]+\.[0-9]+$ ]]; then
+            msrv="$msrv.0"
+          fi
           rustup toolchain install "$msrv" --profile minimal
+          rustc "+$msrv" --version
+          if [[ "$(rustc "+$msrv" --version)" != "rustc $msrv "* ]]; then
+            echo "::error::the MSRV job must run rustc $msrv"
+            exit 1
+          fi
           rm -f Cargo.lock
           CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback cargo generate-lockfile
           cargo "+$msrv" check --locked --no-default-features
