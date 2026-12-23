@@ -24,9 +24,8 @@ lanes:
   # Fails a release-please--* branch that the release App did not open.
   release-guard:
     events: [pull_request]
-  supply-chain: {}
-  security: {}
-  secrets-scan: {}
+  # supply-chain audit, security checks and secrets scan in one job (static-checks.yml).
+  static-checks: {}
   pr-title:
     events: [pull_request]
 # The merge queue runs the full suite whatever the paths say. Setting force replaces the
