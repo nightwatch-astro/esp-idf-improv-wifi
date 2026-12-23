@@ -41,3 +41,9 @@ proptest = "1"
 # Fuzz harnesses (`tests/fuzz_packet.rs`): bounded replay under `cargo test`,
 # open-ended under `cargo bolero test`.
 bolero = "0.13"
+
+[package.metadata.cargo-shear]
+# The `esp-idf-svc` feature is public API (`features = ["esp-idf-svc"]` in the README) and enables
+# `dep:esp-idf-svc`; no source file names the crate. Removing the dependency would change what the
+# feature pulls into a consumer's build, and that needs the ESP toolchain to check.
+ignored = ["esp-idf-svc"]

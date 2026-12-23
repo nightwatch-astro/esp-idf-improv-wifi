@@ -59,84 +59,91 @@ impl PacketParser {
     /// Returns `None` if more bytes are needed or the byte was discarded.
     pub fn feed(&mut self, byte: u8) -> Option<RawPacket> {
         match self.state {
-            ParseState::Header(pos) => {
-                if byte == HEADER[pos] {
-                    self.buf.push(byte);
-                    if pos + 1 == HEADER.len() {
-                        self.state = ParseState::Version;
-                    } else {
-                        self.state = ParseState::Header(pos + 1);
-                    }
-                } else {
-                    // Resync: check if this byte starts a new header
-                    self.buf.clear();
-                    if byte == HEADER[0] {
-                        self.buf.push(byte);
-                        self.state = ParseState::Header(1);
-                    } else {
-                        self.state = ParseState::Header(0);
-                    }
-                }
-                None
-            }
-            ParseState::Version => {
-                self.buf.push(byte);
-                if byte == PROTOCOL_VERSION {
-                    self.state = ParseState::Type;
-                } else {
-                    log::warn!("unsupported protocol version: {byte}");
-                    self.reset();
-                }
-                None
-            }
-            ParseState::Type => {
-                self.buf.push(byte);
-                if PacketType::try_from(byte).is_ok() {
-                    self.state = ParseState::Length;
-                } else {
-                    log::warn!("unknown packet type: 0x{byte:02X}");
-                    self.reset();
-                }
-                None
-            }
-            ParseState::Length => {
-                self.buf.push(byte);
-                let len = byte as usize;
-                if len == 0 {
-                    self.state = ParseState::Checksum;
-                } else {
-                    self.state = ParseState::Data(len);
-                }
-                None
-            }
-            ParseState::Data(remaining) => {
-                self.buf.push(byte);
-                if remaining <= 1 {
-                    self.state = ParseState::Checksum;
-                } else {
-                    self.state = ParseState::Data(remaining - 1);
-                }
-                None
-            }
-            ParseState::Checksum => {
-                let expected: u8 = self.buf.iter().fold(0u8, |acc, &b| acc.wrapping_add(b));
-                if byte == expected {
-                    // Type byte was validated in ParseState::Type, so this cannot fail.
-                    let Ok(packet_type) = PacketType::try_from(self.buf[HEADER.len() + 1]) else {
-                        self.reset();
-                        return None;
-                    };
-                    let data_start = HEADER.len() + 3; // header + version + type + length
-                    let data = self.buf[data_start..].to_vec();
-                    self.reset();
-                    Some(RawPacket { packet_type, data })
-                } else {
-                    log::warn!("checksum mismatch: expected 0x{expected:02X}, got 0x{byte:02X}");
-                    self.reset();
-                    None
-                }
-            }
+            ParseState::Header(pos) => self.feed_header(pos, byte),
+            ParseState::Version => self.feed_version(byte),
+            ParseState::Type => self.feed_type(byte),
+            ParseState::Length => self.feed_length(byte),
+            ParseState::Data(remaining) => self.feed_data(remaining, byte),
+            ParseState::Checksum => return self.feed_checksum(byte),
         }
+        None
+    }
+
+    fn feed_header(&mut self, pos: usize, byte: u8) {
+        if byte == HEADER[pos] {
+            self.buf.push(byte);
+            self.state = if pos + 1 == HEADER.len() {
+                ParseState::Version
+            } else {
+                ParseState::Header(pos + 1)
+            };
+            return;
+        }
+        // Resync: check if this byte starts a new header
+        self.buf.clear();
+        if byte == HEADER[0] {
+            self.buf.push(byte);
+            self.state = ParseState::Header(1);
+        } else {
+            self.state = ParseState::Header(0);
+        }
+    }
+
+    fn feed_version(&mut self, byte: u8) {
+        self.buf.push(byte);
+        if byte == PROTOCOL_VERSION {
+            self.state = ParseState::Type;
+        } else {
+            log::warn!("unsupported protocol version: {byte}");
+            self.reset();
+        }
+    }
+
+    fn feed_type(&mut self, byte: u8) {
+        self.buf.push(byte);
+        if PacketType::try_from(byte).is_ok() {
+            self.state = ParseState::Length;
+        } else {
+            log::warn!("unknown packet type: 0x{byte:02X}");
+            self.reset();
+        }
+    }
+
+    fn feed_length(&mut self, byte: u8) {
+        self.buf.push(byte);
+        let len = byte as usize;
+        self.state = if len == 0 {
+            ParseState::Checksum
+        } else {
+            ParseState::Data(len)
+        };
+    }
+
+    fn feed_data(&mut self, remaining: usize, byte: u8) {
+        self.buf.push(byte);
+        self.state = if remaining <= 1 {
+            ParseState::Checksum
+        } else {
+            ParseState::Data(remaining - 1)
+        };
+    }
+
+    fn feed_checksum(&mut self, byte: u8) -> Option<RawPacket> {
+        let expected: u8 = self.buf.iter().fold(0u8, |acc, &b| acc.wrapping_add(b));
+        if byte != expected {
+            log::warn!("checksum mismatch: expected 0x{expected:02X}, got 0x{byte:02X}");
+            self.reset();
+            return None;
+        }
+        // Type byte was validated in ParseState::Type, so this cannot fail.
+        let Ok(packet_type) = PacketType::try_from(self.buf[HEADER.len() + 1]) else {
+            self.reset();
+            return None;
+        };
+        let data_start = HEADER.len() + 3; // header + version + type + length
+        let data = self.buf[data_start..].to_vec();
+        self.reset();
+        Some(RawPacket { packet_type, data })
     }
 
     /// Feed multiple bytes, returning the first complete packet found (if any).
