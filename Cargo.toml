@@ -2,7 +2,7 @@
 name = "esp-idf-improv-wifi"
 version = "0.3.0"
 edition = "2021"
-rust-version = "1.75"
+rust-version = "1.100"
 description = "ImprovWiFi serial provisioning protocol for esp-idf-svc in Rust"
 license = "MPL-2.0"
 repository = "https://github.com/nightwatch-astro/esp-idf-improv-wifi"
