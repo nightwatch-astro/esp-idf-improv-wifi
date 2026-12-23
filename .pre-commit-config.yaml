@@ -35,3 +35,23 @@ repos:
         language: system
         types: [rust]
         pass_filenames: false
+
+  # Hygiene hooks (ci-workflows presets/prek/hygiene.yaml, v3.7.0). Both run tasks of the shared
+  # taskfiles/hygiene.yml that Taskfile.yml includes; HYGIENE_* come from its vars.
+  - repo: local
+    hooks:
+      - id: hygiene-staged
+        name: complexity of the staged functions (new or worse than HEAD)
+        entry: bash -c '[ -n "${CI:-}" ] && exit 0; exec task hygiene:staged'
+        language: system
+        pass_filenames: false
+        files: >-
+          \.(py|rs|go|[cm]?[jt]sx?|java|kt|scala|c|h|cc|cpp|hpp|cs|rb|php|swift|lua)$
+        stages: [pre-commit]
+      - id: hygiene-deps
+        name: dead code and unused dependencies new against the default branch
+        entry: task hygiene:diff "HYGIENE_CHECKS=shear vulture"
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
