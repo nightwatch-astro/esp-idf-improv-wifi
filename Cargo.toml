@@ -10,6 +10,9 @@ documentation = "https://docs.rs/esp-idf-improv-wifi"
 keywords = ["esp-idf", "esp32", "improv", "wifi", "provisioning"]
 categories = ["embedded", "network-programming"]
 readme = "README.md"
+# The published package carries only the crate sources; nothing is read at compile time
+# outside src/. A new directory never ships by default.
+include = ["/src/**", "/Cargo.toml", "/README.md", "/LICENSE*", "/CHANGELOG.md"]
 
 [features]
 default = []
