@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0](https://github.com/nightwatch-astro/esp-idf-improv-wifi/compare/v0.3.0...v0.4.0) (2026-12-24)
+
+
+### Features
+
+* require Rust 1.100 ([#63](https://github.com/nightwatch-astro/esp-idf-improv-wifi/issues/63)) ([084f65f](https://github.com/nightwatch-astro/esp-idf-improv-wifi/commit/084f65fb05e3d7988fc11fcb9238ffec9c161dff))
+
+
+### Bug Fixes
+
+* **package:** ship only crate sources (Cargo include allowlist) ([#67](https://github.com/nightwatch-astro/esp-idf-improv-wifi/issues/67)) ([930d7de](https://github.com/nightwatch-astro/esp-idf-improv-wifi/commit/930d7de3171ba1d870d15a5f7015a102086a3ff4))
+
 ## [Unreleased]
 
 ## [0.3.0](https://github.com/nightwatch-astro/esp-idf-improv-wifi/compare/v0.2.4...v0.3.0) - 2026-07-17
